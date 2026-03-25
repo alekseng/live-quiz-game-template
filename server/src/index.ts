@@ -1,5 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { WSMessage } from './types.js';
+import { WSMessage, RegData, User } from './types.js';
+import { users } from './store.js';
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 
@@ -8,20 +9,13 @@ const wss = new WebSocketServer({ port: PORT }, () => {
 });
 
 wss.on('connection', (ws: WebSocket) => {
-  console.log('New client connected');
-
   ws.on('message', (data: string) => {
     try {
       const message: WSMessage = JSON.parse(data.toString());
-      console.log('Received message:', message.type);
       handleMessage(ws, message);
     } catch (error) {
       console.error('Error parsing message:', error);
     }
-  });
-
-  ws.on('close', () => {
-    console.log('Client disconnected');
   });
 });
 
@@ -30,8 +24,47 @@ function handleMessage(ws: WebSocket, message: WSMessage) {
 
   switch (type) {
     case 'reg':
+      handleReg(ws, data, id);
       break;
     default:
       console.warn(`Unknown message type: ${type}`);
   }
+}
+
+function handleReg(ws: WebSocket, data: RegData, id: number) {
+  const { name, password } = data;
+  let user = users.get(name);
+
+  if (user) {
+    if (user.password !== password) {
+      ws.send(JSON.stringify({
+        type: 'reg',
+        data: {
+          name,
+          index: '',
+          error: true,
+          errorText: 'Incorrect password'
+        },
+        id
+      }));
+      return;
+    }
+  } else {
+    const index = Math.random().toString(36).substring(2, 9);
+    user = { name, password, index, ws };
+    users.set(name, user);
+  }
+
+  user.ws = ws;
+
+  ws.send(JSON.stringify({
+    type: 'reg',
+    data: {
+      name,
+      index: user.index,
+      error: false,
+      errorText: ''
+    },
+    id
+  }));
 }
