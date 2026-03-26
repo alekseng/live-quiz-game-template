@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { WSMessage, RegData, User } from './types.js';
-import { users } from './store.js';
+import { WSMessage, RegData, User, CreateGameData, Game } from './types.js';
+import { users, games, gamesByCode } from './store.js';
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 
@@ -25,6 +25,9 @@ function handleMessage(ws: WebSocket, message: WSMessage) {
   switch (type) {
     case 'reg':
       handleReg(ws, data, id);
+      break;
+    case 'create_game':
+      handleCreateGame(ws, data, id);
       break;
     default:
       console.warn(`Unknown message type: ${type}`);
@@ -64,6 +67,37 @@ function handleReg(ws: WebSocket, data: RegData, id: number) {
       index: user.index,
       error: false,
       errorText: ''
+    },
+    id
+  }));
+}
+
+function handleCreateGame(ws: WebSocket, data: CreateGameData, id: number) {
+  const host = Array.from(users.values()).find(u => u.ws === ws);
+  if (!host) return;
+
+  const gameId = Math.random().toString(36).substring(2, 10);
+  const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+
+  const newGame: Game = {
+    id: gameId,
+    code,
+    hostId: host.index,
+    questions: data.questions,
+    players: [],
+    currentQuestion: -1,
+    status: 'waiting',
+    playerAnswers: new Map()
+  };
+
+  games.set(gameId, newGame);
+  gamesByCode.set(code, newGame);
+
+  ws.send(JSON.stringify({
+    type: 'game_created',
+    data: {
+      gameId,
+      code
     },
     id
   }));
