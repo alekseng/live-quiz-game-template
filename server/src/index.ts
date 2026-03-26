@@ -1,5 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { WSMessage, RegData, User, CreateGameData, Game } from './types.js';
+import { WSMessage, RegData, User, CreateGameData, Game, JoinGameData, Player } from './types.js';
 import { users, games, gamesByCode } from './store.js';
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
@@ -28,6 +28,9 @@ function handleMessage(ws: WebSocket, message: WSMessage) {
       break;
     case 'create_game':
       handleCreateGame(ws, data, id);
+      break;
+    case 'join_game':
+      handleJoinGame(ws, data, id);
       break;
     default:
       console.warn(`Unknown message type: ${type}`);
@@ -101,4 +104,56 @@ function handleCreateGame(ws: WebSocket, data: CreateGameData, id: number) {
     },
     id
   }));
+}
+
+function handleJoinGame(ws: WebSocket, data: JoinGameData, id: number) {
+  const user = Array.from(users.values()).find(u => u.ws === ws);
+  if (!user) return;
+
+  const game = gamesByCode.get(data.code);
+  if (!game) return;
+
+  const player: Player = {
+    name: user.name,
+    index: user.index,
+    score: 0,
+    ws
+  };
+
+  game.players.push(player);
+
+  ws.send(JSON.stringify({
+    type: 'game_joined',
+    data: {
+      gameId: game.id
+    },
+    id
+  }));
+
+  const broadcastMessage = (msg: any) => {
+    const host = Array.from(users.values()).find(u => u.index === game.hostId);
+    if (host?.ws) host.ws.send(JSON.stringify(msg));
+    game.players.forEach(p => {
+      if (p.ws) p.ws.send(JSON.stringify(msg));
+    });
+  };
+
+  broadcastMessage({
+    type: 'player_joined',
+    data: {
+      playerName: user.name,
+      playerCount: game.players.length
+    },
+    id: 0
+  });
+
+  broadcastMessage({
+    type: 'update_players',
+    data: game.players.map(p => ({
+      name: p.name,
+      index: p.index,
+      score: p.score
+    })),
+    id: 0
+  });
 }
