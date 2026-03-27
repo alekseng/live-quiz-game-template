@@ -1,5 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { WSMessage, RegData, User, CreateGameData, Game, JoinGameData, Player, StartGameData } from './types.js';
+import { WSMessage, RegData, User, CreateGameData, Game, JoinGameData, Player, StartGameData, AnswerData } from './types.js';
 import { users, games, gamesByCode } from './store.js';
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
@@ -34,6 +34,9 @@ function handleMessage(ws: WebSocket, message: WSMessage) {
       break;
     case 'start_game':
       handleStartGame(ws, data, id);
+      break;
+    case 'answer':
+      handleAnswer(ws, data, id);
       break;
     default:
       console.warn(`Unknown message type: ${type}`);
@@ -191,4 +194,28 @@ function sendQuestion(game: Game) {
     },
     id: 0
   });
+}
+
+function handleAnswer(ws: WebSocket, data: AnswerData, id: number) {
+  const game = games.get(data.gameId);
+  if (!game || game.status !== 'in_progress') return;
+
+  const player = game.players.find(p => p.ws === ws);
+  if (!player || game.playerAnswers.has(player.index.toString())) return;
+
+  if (data.questionIndex !== game.currentQuestion) return;
+
+  const timestamp = Date.now();
+  game.playerAnswers.set(player.index.toString(), {
+    answerIndex: data.answerIndex,
+    timestamp
+  });
+
+  ws.send(JSON.stringify({
+    type: 'answer_accepted',
+    data: {
+      questionIndex: data.questionIndex
+    },
+    id
+  }));
 }
