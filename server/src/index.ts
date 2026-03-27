@@ -1,5 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { WSMessage, RegData, User, CreateGameData, Game, JoinGameData, Player } from './types.js';
+import { WSMessage, RegData, User, CreateGameData, Game, JoinGameData, Player, StartGameData } from './types.js';
 import { users, games, gamesByCode } from './store.js';
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
@@ -31,6 +31,9 @@ function handleMessage(ws: WebSocket, message: WSMessage) {
       break;
     case 'join_game':
       handleJoinGame(ws, data, id);
+      break;
+    case 'start_game':
+      handleStartGame(ws, data, id);
       break;
     default:
       console.warn(`Unknown message type: ${type}`);
@@ -106,6 +109,15 @@ function handleCreateGame(ws: WebSocket, data: CreateGameData, id: number) {
   }));
 }
 
+function broadcastToGame(game: Game, message: any) {
+  const msg = JSON.stringify(message);
+  const host = Array.from(users.values()).find(u => u.index === game.hostId);
+  if (host?.ws) host.ws.send(msg);
+  game.players.forEach(p => {
+    if (p.ws) p.ws.send(msg);
+  });
+}
+
 function handleJoinGame(ws: WebSocket, data: JoinGameData, id: number) {
   const user = Array.from(users.values()).find(u => u.ws === ws);
   if (!user) return;
@@ -130,15 +142,7 @@ function handleJoinGame(ws: WebSocket, data: JoinGameData, id: number) {
     id
   }));
 
-  const broadcastMessage = (msg: any) => {
-    const host = Array.from(users.values()).find(u => u.index === game.hostId);
-    if (host?.ws) host.ws.send(JSON.stringify(msg));
-    game.players.forEach(p => {
-      if (p.ws) p.ws.send(JSON.stringify(msg));
-    });
-  };
-
-  broadcastMessage({
+  broadcastToGame(game, {
     type: 'player_joined',
     data: {
       playerName: user.name,
@@ -147,13 +151,44 @@ function handleJoinGame(ws: WebSocket, data: JoinGameData, id: number) {
     id: 0
   });
 
-  broadcastMessage({
+  broadcastToGame(game, {
     type: 'update_players',
     data: game.players.map(p => ({
       name: p.name,
       index: p.index,
       score: p.score
     })),
+    id: 0
+  });
+}
+
+function handleStartGame(ws: WebSocket, data: StartGameData, id: number) {
+  const game = games.get(data.gameId);
+  if (!game) return;
+
+  const user = Array.from(users.values()).find(u => u.ws === ws);
+  if (!user || user.index !== game.hostId) return;
+
+  game.status = 'in_progress';
+  game.currentQuestion = 0;
+  game.playerAnswers.clear();
+
+  sendQuestion(game);
+}
+
+function sendQuestion(game: Game) {
+  const question = game.questions[game.currentQuestion];
+  game.questionStartTime = Date.now();
+
+  broadcastToGame(game, {
+    type: 'question',
+    data: {
+      questionNumber: game.currentQuestion + 1,
+      totalQuestions: game.questions.length,
+      text: question.text,
+      options: question.options,
+      timeLimitSec: question.timeLimitSec
+    },
     id: 0
   });
 }
