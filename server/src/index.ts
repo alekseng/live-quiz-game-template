@@ -194,6 +194,10 @@ function sendQuestion(game: Game) {
     },
     id: 0
   });
+
+  game.questionTimer = setTimeout(() => {
+    endQuestion(game);
+  }, question.timeLimitSec * 1000);
 }
 
 function handleAnswer(ws: WebSocket, data: AnswerData, id: number) {
@@ -218,4 +222,79 @@ function handleAnswer(ws: WebSocket, data: AnswerData, id: number) {
     },
     id
   }));
+
+  if (game.playerAnswers.size === game.players.length) {
+    if (game.questionTimer) {
+      clearTimeout(game.questionTimer);
+      game.questionTimer = undefined;
+    }
+    endQuestion(game);
+  }
+}
+
+function endQuestion(game: Game) {
+  const question = game.questions[game.currentQuestion];
+  const results = game.players.map(player => {
+    const answer = game.playerAnswers.get(player.index.toString());
+    let pointsEarned = 0;
+    let correct = false;
+    let answered = !!answer;
+
+    if (answer && answer.answerIndex === question.correctIndex) {
+      correct = true;
+      const timeTaken = (answer.timestamp - (game.questionStartTime || 0)) / 1000;
+      const timeLimit = question.timeLimitSec;
+      const timeRemaining = Math.max(0, timeLimit - timeTaken);
+      pointsEarned = Math.round(1000 * (timeRemaining / timeLimit));
+      player.score += pointsEarned;
+    }
+
+    return {
+      name: player.name,
+      answered,
+      correct,
+      pointsEarned,
+      totalScore: player.score
+    };
+  });
+
+  broadcastToGame(game, {
+    type: 'question_result',
+    data: {
+      questionIndex: game.currentQuestion,
+      correctIndex: question.correctIndex,
+      playerResults: results
+    },
+    id: 0
+  });
+
+  setTimeout(() => {
+    nextQuestion(game);
+  }, 3000);
+}
+
+function nextQuestion(game: Game) {
+  game.currentQuestion++;
+  game.playerAnswers.clear();
+  if (game.currentQuestion < game.questions.length) {
+    sendQuestion(game);
+  } else {
+    finishGame(game);
+  }
+}
+
+function finishGame(game: Game) {
+  game.status = 'finished';
+  const scoreboard = game.players
+    .map(p => ({ name: p.name, score: p.score }))
+    .sort((a, b) => b.score - a.score)
+    .map((p, i) => ({ ...p, rank: i + 1 }));
+
+  broadcastToGame(game, {
+    type: 'game_finished',
+    data: {
+      scoreboard
+    },
+    id: 0
+  });
 }
