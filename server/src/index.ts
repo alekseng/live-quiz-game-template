@@ -153,7 +153,16 @@ function handleJoinGame(ws: WebSocket, data: JoinGameData, id: number) {
   if (!user) return;
 
   const game = gamesByCode.get(data.code);
-  if (!game) return;
+  if (!game) {
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: {
+        message: 'Game not found'
+      },
+      id
+    }));
+    return;
+  }
 
   const player: Player = {
     name: user.name,
@@ -194,10 +203,33 @@ function handleJoinGame(ws: WebSocket, data: JoinGameData, id: number) {
 
 function handleStartGame(ws: WebSocket, data: StartGameData, id: number) {
   const game = games.get(data.gameId);
-  if (!game) return;
+  if (!game) {
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: { message: 'Game not found' },
+      id
+    }));
+    return;
+  }
 
   const user = Array.from(users.values()).find(u => u.ws === ws);
-  if (!user || user.index !== game.hostId) return;
+  if (!user || user.index !== game.hostId) {
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: { message: 'Only the host can start the game' },
+      id
+    }));
+    return;
+  }
+
+  if (game.status !== 'waiting') {
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: { message: 'Game already started' },
+      id
+    }));
+    return;
+  }
 
   game.status = 'in_progress';
   game.currentQuestion = 0;
@@ -229,12 +261,51 @@ function sendQuestion(game: Game) {
 
 function handleAnswer(ws: WebSocket, data: AnswerData, id: number) {
   const game = games.get(data.gameId);
-  if (!game || game.status !== 'in_progress') return;
+  if (!game) {
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: { message: 'Game not found' },
+      id
+    }));
+    return;
+  }
+
+  if (game.status !== 'in_progress') {
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: { message: 'Game not in progress' },
+      id
+    }));
+    return;
+  }
 
   const player = game.players.find(p => p.ws === ws);
-  if (!player || game.playerAnswers.has(player.index.toString())) return;
+  if (!player) {
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: { message: 'Player not in game' },
+      id
+    }));
+    return;
+  }
 
-  if (data.questionIndex !== game.currentQuestion) return;
+  if (game.playerAnswers.has(player.index.toString())) {
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: { message: 'Answer already submitted' },
+      id
+    }));
+    return;
+  }
+
+  if (data.questionIndex !== game.currentQuestion) {
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: { message: 'Invalid question index' },
+      id
+    }));
+    return;
+  }
 
   const timestamp = Date.now();
   game.playerAnswers.set(player.index.toString(), {
