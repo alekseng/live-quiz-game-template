@@ -17,7 +17,34 @@ wss.on('connection', (ws: WebSocket) => {
       console.error('Error parsing message:', error);
     }
   });
+
+  ws.on('close', () => {
+    handleDisconnect(ws);
+  });
 });
+
+function handleDisconnect(ws: WebSocket) {
+  const user = Array.from(users.values()).find(u => u.ws === ws);
+  if (!user) return;
+
+  games.forEach(game => {
+    const playerIndex = game.players.findIndex(p => p.ws === ws);
+    if (playerIndex !== -1) {
+      game.players.splice(playerIndex, 1);
+      if (game.status === 'waiting') {
+        broadcastToGame(game, {
+          type: 'update_players',
+          data: game.players.map(p => ({
+            name: p.name,
+            index: p.index,
+            score: p.score
+          })),
+          id: 0
+        });
+      }
+    }
+  });
+}
 
 function handleMessage(ws: WebSocket, message: WSMessage) {
   const { type, data, id } = message;
